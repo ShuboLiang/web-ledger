@@ -166,3 +166,7 @@ docker run -d --name qing-zhang --restart unless-stopped -p 3218:3218 -e DATABAS
 ```
 
 镜像构建上下文会排除本地数据库、日志和 AI 密钥；这些数据只通过宿主机目录挂载进入容器。
+
+## MCP 服务
+
+[mcp/](./mcp) 里有一个独立的 stdio MCP 服务，把上面的 REST 接口包装成 MCP 工具，供 OpenClaw 等 MCP 客户端在对话里查账、记账、管理预算、账户和人情往来。它不改应用本体，通过登录会话调用 HTTP 接口，账号密码只从环境变量读取。工具清单、删除语义和注册方式见 [mcp/README.md](./mcp/README.md)。
