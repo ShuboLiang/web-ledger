@@ -42,10 +42,10 @@ import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import {
   api,
+  apiUrl,
   type Dictionaries,
   UNACCOUNTED_ACCOUNT_ID,
   UNACCOUNTED_ACCOUNT_LABEL,
-  withBase,
 } from "@/lib/api"
 import { conversationId, money } from "@/lib/utils"
 import { usePickerInputReadOnly, useSearchableSelect } from "@/lib/use-viewport"
@@ -244,7 +244,7 @@ export function AiPage() {
       const controller = new AbortController()
       streamAbortRef.current?.abort()
       streamAbortRef.current = controller
-      const response = await fetch(withBase("/api/ai/command/stream"), {
+      const response = await fetch(apiUrl("/api/ai/command/stream"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, conversationId }),

@@ -37,6 +37,30 @@ export type DashboardBudget = {
   usageRate: number
   status: "normal" | "warning" | "over"
 }
+export type PeriodBudget = {
+  id: string
+  startDate: string
+  endDate: string
+  category1: string | null
+  primaryIcon?: string
+  amount: number
+  used: number
+  remaining: number
+  usageRate: number
+  status: "normal" | "warning" | "over"
+  phase: "upcoming" | "active" | "ended"
+  totalDays: number
+  elapsedDays: number
+  remainingDays: number
+  daysBeforeStart: number
+  dailyAmount: number
+  dailyRemaining: number | null
+}
+export type PeriodBudgetData = {
+  month: string
+  today: string
+  periodBudgets: PeriodBudget[]
+}
 export type Dashboard = {
   latestDate: string
   anchor: string
@@ -64,6 +88,7 @@ export type Dashboard = {
   yearHeatmap: [string, number][]
   budget: DashboardBudget | null
   categoryBudgets: DashboardBudget[]
+  periodBudgets: PeriodBudget[]
 }
 export type Dictionaries = {
   projects: string[]
@@ -280,19 +305,15 @@ export function isUnaccountedAccountId(value?: string | null) {
   return !value || value === UNACCOUNTED_ACCOUNT_ID
 }
 
-export const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, "")
-
-export function withBase(url: string) {
-  if (!BASE_PATH || !url.startsWith("/")) return url
-  if (url === BASE_PATH || url.startsWith(`${BASE_PATH}/`)) return url
-  return `${BASE_PATH}${url}`
-}
+/** 部署在子路径（如 /note/）时，接口也带同一前缀，由反向代理去掉前缀再转给应用。 */
+export const API_BASE = import.meta.env.BASE_URL.replace(/\/$/, "")
+export const apiUrl = (path: string) => `${API_BASE}${path}`
 
 export async function api<T>(
   url: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(withBase(url), {
+  const response = await fetch(apiUrl(url), {
     ...options,
     headers: { "Content-Type": "application/json", ...options.headers },
   })

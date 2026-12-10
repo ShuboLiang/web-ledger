@@ -22,6 +22,7 @@ model Ledger {
   accountTransfers AccountTransfer[]
   accountAdjustments AccountAdjustment[]
   budgets      Budget[]
+  periodBudgets PeriodBudget[]
   tags         Tag[]
   recurringRules RecurringRule[]
   lendingEntries LendingEntry[]
@@ -223,6 +224,23 @@ model Budget {
   @@unique([ledgerId, month, category1])
   @@index([ledgerId, month])
   @@map("budgets")
+}
+
+// 周期预算：从某天到某天（含当天）的支出上限，category1 为空表示总预算。
+model PeriodBudget {
+  id        String   @id @default(cuid())
+  ledgerId  String   @map("ledger_id")
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+  category1 String?  @db.VarChar(40)
+  amount    Decimal  @db.Decimal(14, 2)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  ledger    Ledger   @relation(fields: [ledgerId], references: [id], onDelete: Cascade)
+
+  @@unique([ledgerId, startDate, endDate, category1])
+  @@index([ledgerId, startDate, endDate])
+  @@map("period_budgets")
 }
 
 model RecurringRule {

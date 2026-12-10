@@ -5,7 +5,6 @@ import { App as AntApp, ConfigProvider, theme } from "antd"
 import zhCN from "antd/locale/zh_CN"
 import { BrowserRouter } from "react-router-dom"
 import { App } from "./App"
-import { BASE_PATH } from "./lib/api"
 import "./styles.css"
 
 const queryClient = new QueryClient({
@@ -14,6 +13,9 @@ const queryClient = new QueryClient({
     mutations: { retry: 0 },
   },
 })
+
+// 部署在子路径（如 /note/）时，页面路由也带同一前缀。
+const routerBasename = import.meta.env.BASE_URL.replace(/\/$/, "") || undefined
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
@@ -81,7 +83,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     >
       <AntApp message={{ maxCount: 3 }}>
         <QueryClientProvider client={queryClient}>
-          <BrowserRouter basename={BASE_PATH || "/"}>
+          <BrowserRouter basename={routerBasename}>
             <App />
           </BrowserRouter>
         </QueryClientProvider>

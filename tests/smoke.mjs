@@ -2189,6 +2189,178 @@ try {
   assert.equal(iconAgentRecord.primaryIcon, "care")
   assert.equal(iconAgentRecord.secondaryIcon, "gift")
 
+  // 周期预算：某天之前的预算，起止日期任意，已花口径与月预算一致。
+  const periodRange = await request(
+    "/api/dashboard/range?start=2026-08-10&end=2026-08-12",
+  )
+  const periodTotal = await request("/api/management/period-budgets", {
+    method: "POST",
+    body: JSON.stringify({
+      startDate: "2026-08-10",
+      endDate: "2026-08-12",
+      amount: 1000,
+    }),
+  })
+  const periodFood = await request("/api/management/period-budgets", {
+    method: "POST",
+    body: JSON.stringify({
+      startDate: "2026-08-10",
+      endDate: "2026-08-12",
+      amount: 300,
+      category1: "餐饮",
+    }),
+  })
+  for (const body of [
+    { startDate: "2026-08-10", endDate: "2026-08-12", amount: 500 },
+    { startDate: "2026-08-10", endDate: "2026-08-12", amount: 500, category1: "餐饮" },
+    { startDate: "2026-08-12", endDate: "2026-08-10", amount: 500 },
+    { startDate: "2026-02-30", endDate: "2026-03-05", amount: 500 },
+    { startDate: "2026-08-10", endDate: "2026-08-12", amount: 0 },
+    { startDate: "2026-08-10", endDate: "2026-08-12", amount: 500, category1: "不存在的分类" },
+  ])
+    assert.equal(
+      (
+        await requestError("/api/management/period-budgets", {
+          method: "POST",
+          body: JSON.stringify(body),
+        })
+      ).status,
+      400,
+      JSON.stringify(body),
+    )
+  const periodOverview = await request(
+    "/api/management/period-budgets?month=2026-08",
+  )
+  assert.equal(periodOverview.periodBudgets.length, 2)
+  const periodTotalView = periodOverview.periodBudgets.find(
+    (row) => row.id === periodTotal.id,
+  )
+  const periodFoodView = periodOverview.periodBudgets.find(
+    (row) => row.id === periodFood.id,
+  )
+  assert.equal(periodTotalView.category1, null)
+  assert.equal(periodTotalView.totalDays, 3)
+  assert.equal(periodTotalView.used, periodRange.cashflow.expense)
+  const foodExpense = periodRange.breakdown
+    .filter((row) => row.category === "餐饮")
+    .reduce((sum, row) => sum + row.amount, 0)
+  assert.equal(periodFoodView.used, Number(foodExpense.toFixed(2)))
+  assert.equal(
+    periodTotalView.phase,
+    periodOverview.today > "2026-08-12"
+      ? "ended"
+      : periodOverview.today < "2026-08-10"
+        ? "upcoming"
+        : "active",
+  )
+  assert.deepEqual(
+    (await request("/api/management/period-budgets?month=2026-09"))
+      .periodBudgets,
+    [],
+  )
+  assert.equal(
+    (await request("/api/management/period-budgets?month=2026-07"))
+      .periodBudgets.length,
+    0,
+  )
+  assert.equal(
+    (await request("/api/management")).periodBudgets.length,
+    2,
+  )
+  const periodDashboard = await request("/api/dashboard?anchor=2026-08-11")
+  assert.equal(periodDashboard.periodBudgets.length, 2)
+  const periodDashTotal = periodDashboard.periodBudgets.find(
+    (row) => row.category1 === null,
+  )
+  assert.equal(periodDashTotal.phase, "active")
+  assert.equal(periodDashTotal.elapsedDays, 2)
+  assert.equal(periodDashTotal.remainingDays, 2)
+  assert.equal(periodDashTotal.daysBeforeStart, 0)
+  assert.equal(periodDashTotal.dailyAmount, 333.33)
+  assert.equal(periodDashTotal.used, periodRange.cashflow.expense)
+  const periodBefore = await request("/api/dashboard?anchor=2026-08-09")
+  assert.equal(periodBefore.periodBudgets.length, 2)
+  assert.equal(
+    periodBefore.periodBudgets.find((row) => row.category1 === null).phase,
+    "upcoming",
+  )
+  assert.equal(
+    periodBefore.periodBudgets.find((row) => row.category1 === null)
+      .daysBeforeStart,
+    1,
+  )
+  assert.equal(
+    (await request("/api/dashboard?anchor=2026-08-13")).periodBudgets
+      .length,
+    0,
+  )
+  assert.equal(
+    (
+      await request(
+        "/api/dashboard?anchor=2026-08-11&cats=" +
+          encodeURIComponent("餐饮"),
+      )
+    ).periodBudgets.length,
+    0,
+  )
+  await request(`/api/management/period-budgets/${periodTotal.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ amount: 1200, endDate: "2026-08-13" }),
+  })
+  for (const body of [
+    { endDate: "2026-08-01" },
+    {},
+    { amount: -1 },
+  ])
+    assert.equal(
+      (
+        await requestError(
+          `/api/management/period-budgets/${periodTotal.id}`,
+          { method: "PATCH", body: JSON.stringify(body) },
+        )
+      ).status,
+      400,
+      JSON.stringify(body),
+    )
+  assert.equal(
+    (
+      await requestError("/api/management/period-budgets/missing", {
+        method: "DELETE",
+      })
+    ).status,
+    404,
+  )
+  const periodUpdated = (
+    await request("/api/management/period-budgets?month=2026-08")
+  ).periodBudgets.find((row) => row.id === periodTotal.id)
+  assert.equal(periodUpdated.amount, 1200)
+  assert.equal(periodUpdated.endDate, "2026-08-13")
+  assert.equal(periodUpdated.totalDays, 4)
+  assert.equal(
+    periodUpdated.used,
+    (
+      await request(
+        "/api/dashboard/range?start=2026-08-10&end=2026-08-13",
+      )
+    ).cashflow.expense,
+  )
+  await request(`/api/management/period-budgets/${periodTotal.id}`, {
+    method: "DELETE",
+  })
+  await request(`/api/management/period-budgets/${periodFood.id}`, {
+    method: "DELETE",
+  })
+  assert.equal(
+    (await request("/api/management/period-budgets?month=2026-08"))
+      .periodBudgets.length,
+    0,
+  )
+  assert.equal(
+    (await request("/api/dashboard?anchor=2026-08-11")).periodBudgets
+      .length,
+    0,
+  )
+
   const firstUserCookie = sessionCookie
   const beforeShopping = await request("/api/transactions?page=1&pageSize=1")
   const shoppingOne = await request("/api/shopping", {
@@ -2379,7 +2551,7 @@ try {
   sessionCookie = firstUserCookie
 
   console.log(
-    "Smoke test passed: PWA, auth, isolation, CRUD, summaries, shopping plans, categories, accounts, finance, lending, transaction tags, tag analytics, Agent proposals, filtering, pagination, parser",
+    "Smoke test passed: PWA, auth, isolation, CRUD, summaries, shopping plans, categories, accounts, finance, lending, transaction tags, tag analytics, Agent proposals, filtering, pagination, parser, period budgets",
   )
 } finally {
   await app.close()

@@ -7,6 +7,16 @@ import { Prisma } from "@prisma/client"
 import { PrismaService } from "../../infrastructure/prisma/prisma.service.js"
 import { LedgerService } from "../../infrastructure/ledger/ledger.service.js"
 import { CurrentUserService } from "../auth/current-user.service.js"
+import { currentDate } from "../dashboard/dashboard.service.js"
+import {
+  MAX_PERIOD_DAYS,
+  dateText,
+  dayDiff,
+  monthRange,
+  periodBudgetViews,
+} from "./period-budget.util.js"
+
+const utcDate = (value: string) => new Date(`${value}T00:00:00.000Z`)
 
 @Injectable()
 export class ManagementService {
@@ -65,7 +75,7 @@ export class ManagementService {
   }
   async overview() {
     const ledgerId = await this.ledgerId()
-    const [accounts, projects, categories, budgets, tags, usage] =
+    const [accounts, projects, categories, budgets, periodBudgets, tags, usage] =
       await Promise.all([
         this.prisma.account.findMany({
           where: { ledgerId },
@@ -82,6 +92,10 @@ export class ManagementService {
         this.prisma.budget.findMany({
           where: { ledgerId },
           orderBy: { month: "desc" },
+        }),
+        this.prisma.periodBudget.findMany({
+          where: { ledgerId },
+          orderBy: [{ endDate: "desc" }, { startDate: "desc" }],
         }),
         this.prisma.tag.findMany({
           where: { ledgerId },
@@ -117,6 +131,13 @@ export class ManagementService {
       budgets: budgets.map((x) => ({
         ...x,
         month: x.month.toISOString().slice(0, 7),
+        amount: Number(x.amount),
+      })),
+      periodBudgets: periodBudgets.map((x) => ({
+        id: x.id,
+        startDate: x.startDate.toISOString().slice(0, 10),
+        endDate: x.endDate.toISOString().slice(0, 10),
+        category1: x.category1,
         amount: Number(x.amount),
       })),
       tags,
@@ -328,6 +349,172 @@ export class ManagementService {
       skipped: source.length - created,
     }
   }
+  /** 与某个月有交集的周期预算及执行情况。 */
+  async periodBudgetOverview(value: unknown) {
+    const ledgerId = await this.ledgerId()
+    const month = this.monthText(value)
+    const range = monthRange(month)
+    const today = currentDate()
+    const rows = await this.prisma.periodBudget.findMany({
+      where: {
+        ledgerId,
+        startDate: { lte: utcDate(range.end) },
+        endDate: { gte: utcDate(range.start) },
+      },
+      orderBy: [{ endDate: "asc" }, { startDate: "asc" }, { category1: "asc" }],
+    })
+    return {
+      month,
+      today,
+      periodBudgets: await periodBudgetViews(
+        this.prisma,
+        ledgerId,
+        rows,
+        today,
+      ),
+    }
+  }
+  private async validatePeriodBudgetInput(input: any, excludeId?: string) {
+    const ledgerId = await this.ledgerId()
+    const startDate = dateText(input.startDate)
+    const endDate = dateText(input.endDate)
+    if (!startDate || !endDate)
+      throw new BadRequestException("请填写有效的开始日期和结束日期")
+    const days = dayDiff(startDate, endDate)
+    if (days < 0) throw new BadRequestException("结束日期不能早于开始日期")
+    if (days >= MAX_PERIOD_DAYS)
+      throw new BadRequestException("预算周期最长 10 年")
+    const category1 = this.label(input.category1) || null
+    const amount = Number(input.amount)
+    if (!Number.isFinite(amount) || amount <= 0)
+      throw new BadRequestException("预算金额必须大于 0")
+    if (category1) {
+      const exists = await this.prisma.category.count({
+        where: { ledgerId, category1, enabled: true },
+      })
+      if (!exists) throw new BadRequestException("所选一级分类不存在或已停用")
+    }
+    const duplicate = await this.prisma.periodBudget.findFirst({
+      where: {
+        ledgerId,
+        startDate: utcDate(startDate),
+        endDate: utcDate(endDate),
+        category1,
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      },
+    })
+    if (duplicate)
+      throw new BadRequestException(
+        category1
+          ? `${startDate} 到 ${endDate} 已经设置过“${category1}”预算`
+          : `${startDate} 到 ${endDate} 已经设置过总预算`,
+      )
+    return { ledgerId, startDate, endDate, category1, amount }
+  }
+  async createPeriodBudget(input: any) {
+    const value = await this.validatePeriodBudgetInput(input)
+    return this.prisma.$transaction(async (database) => {
+      const budget = await database.periodBudget.create({
+        data: {
+          ledgerId: value.ledgerId,
+          startDate: utcDate(value.startDate),
+          endDate: utcDate(value.endDate),
+          category1: value.category1,
+          amount: new Prisma.Decimal(value.amount),
+        },
+      })
+      await database.auditLog.create({
+        data: {
+          action: "period-budget-create",
+          entityType: "period-budget",
+          entityId: budget.id,
+          payload: {
+            startDate: value.startDate,
+            endDate: value.endDate,
+            category1: value.category1,
+            amount: value.amount,
+          },
+        },
+      })
+      return budget
+    })
+  }
+  /** 局部修改：没传的字段沿用原值。 */
+  async updatePeriodBudget(id: string, input: any) {
+    const ledgerId = await this.ledgerId()
+    const current = await this.prisma.periodBudget.findFirst({
+      where: { id, ledgerId },
+    })
+    if (!current) throw new NotFoundException("周期预算不存在")
+    const patch = input && typeof input === "object" ? input : {}
+    const keys = ["startDate", "endDate", "amount", "category1"]
+    if (!keys.some((key) => key in patch))
+      throw new BadRequestException("没有需要修改的内容")
+    const value = await this.validatePeriodBudgetInput(
+      {
+        startDate:
+          "startDate" in patch
+            ? patch.startDate
+            : current.startDate.toISOString().slice(0, 10),
+        endDate:
+          "endDate" in patch
+            ? patch.endDate
+            : current.endDate.toISOString().slice(0, 10),
+        category1: "category1" in patch ? patch.category1 : current.category1,
+        amount: "amount" in patch ? patch.amount : Number(current.amount),
+      },
+      id,
+    )
+    return this.prisma.$transaction(async (database) => {
+      const budget = await database.periodBudget.update({
+        where: { id },
+        data: {
+          startDate: utcDate(value.startDate),
+          endDate: utcDate(value.endDate),
+          category1: value.category1,
+          amount: new Prisma.Decimal(value.amount),
+        },
+      })
+      await database.auditLog.create({
+        data: {
+          action: "period-budget-update",
+          entityType: "period-budget",
+          entityId: id,
+          payload: {
+            startDate: value.startDate,
+            endDate: value.endDate,
+            category1: value.category1,
+            amount: value.amount,
+          },
+        },
+      })
+      return budget
+    })
+  }
+  async deletePeriodBudget(id: string) {
+    const ledgerId = await this.ledgerId()
+    const budget = await this.prisma.periodBudget.findFirst({
+      where: { id, ledgerId },
+    })
+    if (!budget) throw new NotFoundException("周期预算不存在")
+    await this.prisma.$transaction(async (database) => {
+      await database.periodBudget.delete({ where: { id } })
+      await database.auditLog.create({
+        data: {
+          action: "period-budget-delete",
+          entityType: "period-budget",
+          entityId: id,
+          payload: {
+            startDate: budget.startDate.toISOString().slice(0, 10),
+            endDate: budget.endDate.toISOString().slice(0, 10),
+            category1: budget.category1,
+            amount: Number(budget.amount),
+          },
+        },
+      })
+    })
+    return { ok: true }
+  }
   async create(type: string, input: any) {
     const ledgerId = await this.ledgerId()
     const name = String(input.name || "").trim()
@@ -507,6 +694,10 @@ export class ManagementService {
         where: { ledgerId, category1: from },
         data: { category1: to },
       })
+      const periodBudgets = await database.periodBudget.updateMany({
+        where: { ledgerId, category1: from },
+        data: { category1: to },
+      })
       await database.auditLog.create({
         data: {
           action: "category-primary-rename",
@@ -517,13 +708,14 @@ export class ManagementService {
             categories: categories.count,
             transactions: transactions.count,
             budgets: budgets.count,
+            periodBudgets: periodBudgets.count,
           },
         },
       })
       return {
         categories: categories.count,
         updatedTransactions: transactions.count,
-        updatedBudgets: budgets.count,
+        updatedBudgets: budgets.count + periodBudgets.count,
       }
     })
   }
@@ -606,12 +798,17 @@ export class ManagementService {
       },
     })
     if (!siblingCount) {
-      const budgetCount = await this.prisma.budget.count({
-        where: { ledgerId: category.ledgerId, category1: category.category1 },
-      })
-      if (budgetCount)
+      const [budgetCount, periodBudgetCount] = await Promise.all([
+        this.prisma.budget.count({
+          where: { ledgerId: category.ledgerId, category1: category.category1 },
+        }),
+        this.prisma.periodBudget.count({
+          where: { ledgerId: category.ledgerId, category1: category.category1 },
+        }),
+      ])
+      if (budgetCount + periodBudgetCount)
         throw new BadRequestException(
-          `该一级分类仍被 ${budgetCount} 条预算使用，不能删除最后一个二级分类`,
+          `该一级分类仍被 ${budgetCount + periodBudgetCount} 条预算使用，不能删除最后一个二级分类`,
         )
     }
     await this.prisma.$transaction(async (database) => {
@@ -640,18 +837,21 @@ export class ManagementService {
     })
     if (!categories.length) throw new NotFoundException("一级分类不存在")
     const ids = categories.map((row) => row.id)
-    const [usageCount, trashedCount, budgetCount] = await Promise.all([
-      this.prisma.transaction.count({
-        where: { ledgerId, categoryId: { in: ids }, deletedAt: null },
-      }),
-      this.prisma.transaction.count({
-        where: { ledgerId, categoryId: { in: ids }, deletedAt: { not: null } },
-      }),
-      this.prisma.budget.count({ where: { ledgerId, category1 } }),
-    ])
-    if (usageCount || budgetCount)
+    const [usageCount, trashedCount, budgetCount, periodBudgetCount] =
+      await Promise.all([
+        this.prisma.transaction.count({
+          where: { ledgerId, categoryId: { in: ids }, deletedAt: null },
+        }),
+        this.prisma.transaction.count({
+          where: { ledgerId, categoryId: { in: ids }, deletedAt: { not: null } },
+        }),
+        this.prisma.budget.count({ where: { ledgerId, category1 } }),
+        this.prisma.periodBudget.count({ where: { ledgerId, category1 } }),
+      ])
+    const linkedBudgets = budgetCount + periodBudgetCount
+    if (usageCount || linkedBudgets)
       throw new BadRequestException(
-        `该一级分类仍关联 ${usageCount} 笔账目、${budgetCount} 条预算，请先停用或合并`,
+        `该一级分类仍关联 ${usageCount} 笔账目、${linkedBudgets} 条预算，请先停用或合并`,
       )
     if (trashedCount)
       throw new BadRequestException(

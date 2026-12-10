@@ -35,7 +35,7 @@ import {
 } from "@tanstack/react-query"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
-import { api, withBase, type AuthUser } from "@/lib/api"
+import { api, type AuthUser } from "@/lib/api"
 
 const TransactionDrawer = lazy(() =>
   import("@/components/transaction-drawer").then((module) => ({
@@ -132,7 +132,7 @@ export function AppShell() {
     onSuccess: () => {
       clearPersist()
       queryClient.clear()
-      window.location.assign(withBase("/login"))
+      window.location.assign(`${import.meta.env.BASE_URL}login`)
     },
   })
   const [title, subtitle] = titleFor(location.pathname)

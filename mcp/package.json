@@ -1,0 +1,19 @@
+{
+  "name": "qingzhang-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "轻账（web-ledger）MCP 服务：把轻账 HTTP API 暴露为 MCP 工具",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "smoke": "node smoke.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25 || ^4.0"
+  }
+}

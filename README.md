@@ -150,6 +150,16 @@ docker compose up -d
 
 首次打开请注册账户。升级前已有的账目、分类、预算、AI 配置和对话会自动归属给第一个注册账户；之后注册的账户使用独立数据空间。直接通过 HTTP 访问时保持 `COOKIE_SECURE=0`，配置 HTTPS 反向代理后将其改为 `1`。
 
+如需挂在子路径下（例如反向代理把 `/note/` 转给本应用并去掉前缀），前端要按该前缀单独构建，再把产物挂到容器的 `/app/dist-web`（只读即可）：
+
+```powershell
+npx vite build --configLoader runner --base=/note/
+```
+
+接口地址和页面路由会自动带上同一前缀（取自 Vite 的 `base`）；按默认 `base` 构建的产物只能从根路径访问。
+
+依赖没有变化的补丁发布，或者构建机拉不到 Docker Hub 的 `node` 基础镜时，可以用 `Dockerfile.hotfix` 在上一版镜像上离线重建：先在宿主机准备好 `dist` 和按部署前缀构建的 `dist-web`，再按文件开头的说明 `docker build -f Dockerfile.hotfix`。依赖一旦变化必须改用主 `Dockerfile`；主 `Dockerfile` 支持用 `--build-arg NPM_REGISTRY=...` 和 `--build-arg PRISMA_ENGINES_MIRROR=...` 指向镜像源。
+
 导入离线镜像包后可直接使用 Compose 启动：
 
 ```powershell
@@ -162,7 +172,11 @@ docker compose up -d --no-build
 如需单独运行 Web 镜像，必须另外提供可访问的 PostgreSQL 连接：
 
 ```powershell
-docker run -d --name qing-zhang --restart unless-stopped -p 3218:3218 -e DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/qing_zhang" -v "${PWD}/data:/app/data" qing-zhang-web:2.0.0
+docker run -d --name qing-zhang --restart unless-stopped -p 3218:3218 -e DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/qing_zhang" -v "${PWD}/data:/app/data" qing-zhang-web:2.1.0
 ```
 
 镜像构建上下文会排除本地数据库、日志和 AI 密钥；这些数据只通过宿主机目录挂载进入容器。
+
+## MCP 服务
+
+[mcp/](./mcp) 里有一个独立的 stdio MCP 服务，把上面的 REST 接口包装成 MCP 工具，供 OpenClaw 等 MCP 客户端在对话里查账、记账、管理预算、账户和人情往来。它不改应用本体，通过登录会话调用 HTTP 接口，账号密码只从环境变量读取。工具清单、删除语义和注册方式见 [mcp/README.md](./mcp/README.md)。

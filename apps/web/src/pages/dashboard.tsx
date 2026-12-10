@@ -2,6 +2,7 @@ import {
   ArrowRightOutlined,
   FileDoneOutlined,
   RobotOutlined,
+  WalletOutlined,
 } from "@ant-design/icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -30,6 +31,7 @@ import {
   type Dashboard,
   type DashboardBudget,
   type LendingReminders,
+  type PeriodBudget,
   type Transaction,
 } from "@/lib/api"
 import { useQuickStore, type QuickResult } from "@/lib/quick-store"
@@ -396,6 +398,38 @@ export function DashboardPage() {
             </Row>
           </div>
         )}
+        {data.periodBudgets.length > 0 && (
+          <div className="dashboard-period-budgets">
+            <Flex
+              align="end"
+              justify="space-between"
+              gap={12}
+              className="dashboard-category-budget-heading"
+            >
+              <div>
+                <Typography.Text strong>周期预算</Typography.Text>
+                <Typography.Text type="secondary" className="block-text">
+                  到指定日期前的花费上限，按天数给出还能花多少
+                </Typography.Text>
+              </div>
+              <Button
+                type="link"
+                onClick={() =>
+                  navigate(`/analytics/budgets?month=${data.anchor.slice(0, 7)}`)
+                }
+              >
+                管理周期预算 <ArrowRightOutlined />
+              </Button>
+            </Flex>
+            <Row gutter={[12, 12]}>
+              {data.periodBudgets.map((budget) => (
+                <Col xs={24} md={12} xl={8} key={budget.id}>
+                  <DashboardPeriodBudget budget={budget} />
+                </Col>
+              ))}
+            </Row>
+          </div>
+        )}
       </Card>
 
       <Row gutter={[18, 18]}>
@@ -532,6 +566,76 @@ export function DashboardPage() {
           </Typography.Text>
         )}
       </Modal>
+    </div>
+  )
+}
+
+function DashboardPeriodBudget({ budget }: { budget: PeriodBudget }) {
+  const color =
+    budget.status === "over"
+      ? "#c65f43"
+      : budget.status === "warning"
+        ? "#c99748"
+        : "#176b62"
+  const remaining = Math.abs(budget.remaining)
+  const pace =
+    budget.phase === "ended"
+      ? budget.remaining >= 0
+        ? `已结束，剩余 ${money(remaining)}`
+        : `已结束，超支 ${money(remaining)}`
+      : budget.phase === "upcoming"
+        ? `${budget.daysBeforeStart} 天后开始`
+        : budget.remaining > 0
+          ? `还有 ${budget.remainingDays} 天，每天可花 ${money(budget.dailyRemaining || 0)}`
+          : `已超支 ${money(remaining)}`
+  return (
+    <div className={`dashboard-period-budget ${budget.status}`}>
+      <Flex align="center" justify="space-between" gap={10}>
+        <Typography.Text strong ellipsis>
+          <Flex align="center" gap={8}>
+            {budget.category1 ? (
+              <CategoryIcon name={budget.primaryIcon} size="small" />
+            ) : (
+              <WalletOutlined />
+            )}
+            {budget.category1 || "总预算"}
+          </Flex>
+        </Typography.Text>
+        <Typography.Text type="secondary">
+          {budget.startDate.slice(5).replace("-", "/")} →{" "}
+          {budget.endDate.slice(5).replace("-", "/")}
+        </Typography.Text>
+      </Flex>
+      <Flex align="baseline" justify="space-between" gap={8}>
+        <Typography.Text type="secondary">
+          已花 {money(budget.used)}
+        </Typography.Text>
+        <Typography.Text strong>{money(budget.amount)}</Typography.Text>
+      </Flex>
+      <Progress
+        percent={Math.min(100, Number((budget.usageRate * 100).toFixed(1)))}
+        showInfo={false}
+        size="small"
+        strokeColor={color}
+        trailColor="#e2e9e4"
+      />
+      <Flex justify="space-between" gap={8}>
+        <Typography.Text
+          type="secondary"
+          className="dashboard-period-pace"
+          style={
+            budget.phase === "active" && budget.remaining <= 0
+              ? { color }
+              : undefined
+          }
+        >
+          {pace}
+        </Typography.Text>
+        <Typography.Text strong style={{ color }} className="dashboard-period-remaining">
+          {budget.remaining >= 0 ? "" : "-"}
+          {money(remaining)}
+        </Typography.Text>
+      </Flex>
     </div>
   )
 }

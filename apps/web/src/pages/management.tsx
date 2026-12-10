@@ -40,7 +40,11 @@ type Category = {
   mergedIntoId?: string | null
   mergedInto?: { id: string; category1: string; category2: string } | null
 }
-type ManagementData = { categories: Category[]; budgets: any[] }
+type ManagementData = {
+  categories: Category[]
+  budgets: any[]
+  periodBudgets?: any[]
+}
 type Action =
   | { kind: "edit" | "merge"; category: Category }
   | { kind: "rename-primary"; primary: string }
@@ -154,7 +158,9 @@ export function ManagementPage() {
   const deletePrimary = (primary: string, children: Category[]) => {
     const usage = children.reduce((sum, row) => sum + row.usageCount, 0)
     const budgets =
-      data?.budgets.filter((row) => row.category1 === primary).length || 0
+      (data?.budgets.filter((row) => row.category1 === primary).length || 0) +
+      (data?.periodBudgets?.filter((row) => row.category1 === primary)
+        .length || 0)
     if (usage || budgets)
       return modal.warning({
         title: "该一级分类不能删除",
