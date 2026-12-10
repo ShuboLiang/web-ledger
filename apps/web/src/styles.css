@@ -3003,6 +3003,13 @@ button.expense-category-row:focus-visible,
 .dashboard-period-budget .ant-progress {
   margin: 8px 0 2px;
 }
+.dashboard-period-remaining {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.dashboard-period-pace {
+  min-width: 0;
+}
 .finance-page {
   --finance-asset: #176b62;
   --finance-debt: #b65f48;

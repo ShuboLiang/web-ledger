@@ -2242,7 +2242,7 @@ try {
   assert.equal(periodTotalView.totalDays, 3)
   assert.equal(periodTotalView.used, periodRange.cashflow.expense)
   const foodExpense = periodRange.breakdown
-    .filter((row) => row.parent === "餐饮")
+    .filter((row) => row.category === "餐饮")
     .reduce((sum, row) => sum + row.amount, 0)
   assert.equal(periodFoodView.used, Number(foodExpense.toFixed(2)))
   assert.equal(

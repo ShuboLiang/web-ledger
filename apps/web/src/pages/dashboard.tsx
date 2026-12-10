@@ -622,6 +622,7 @@ function DashboardPeriodBudget({ budget }: { budget: PeriodBudget }) {
       <Flex justify="space-between" gap={8}>
         <Typography.Text
           type="secondary"
+          className="dashboard-period-pace"
           style={
             budget.phase === "active" && budget.remaining <= 0
               ? { color }
@@ -630,7 +631,7 @@ function DashboardPeriodBudget({ budget }: { budget: PeriodBudget }) {
         >
           {pace}
         </Typography.Text>
-        <Typography.Text strong style={{ color }}>
+        <Typography.Text strong style={{ color }} className="dashboard-period-remaining">
           {budget.remaining >= 0 ? "" : "-"}
           {money(remaining)}
         </Typography.Text>
