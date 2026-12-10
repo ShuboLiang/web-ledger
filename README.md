@@ -158,6 +158,8 @@ npx vite build --configLoader runner --base=/note/
 
 接口地址和页面路由会自动带上同一前缀（取自 Vite 的 `base`）；按默认 `base` 构建的产物只能从根路径访问。
 
+依赖没有变化的补丁发布，或者构建机拉不到 Docker Hub 的 `node` 基础镜时，可以用 `Dockerfile.hotfix` 在上一版镜像上离线重建：先在宿主机准备好 `dist` 和按部署前缀构建的 `dist-web`，再按文件开头的说明 `docker build -f Dockerfile.hotfix`。依赖一旦变化必须改用主 `Dockerfile`；主 `Dockerfile` 支持用 `--build-arg NPM_REGISTRY=...` 和 `--build-arg PRISMA_ENGINES_MIRROR=...` 指向镜像源。
+
 导入离线镜像包后可直接使用 Compose 启动：
 
 ```powershell

@@ -1,0 +1,28 @@
+# 离线增量重建：在上一版镜像之上替换 schema、生成的 Prisma Client、后端构建产物和前端。
+# 适用于依赖没有变化（package-lock.json 未变）的补丁发布，或者 Docker Hub 拉不到 node 基础镜像的场景；
+# 它不重新安装依赖，所以依赖一变就必须改用主 Dockerfile。
+#
+# 构建前先在宿主机准备产物：npm run build:api 得到 dist，再按部署前缀构建前端，
+# 例如 npx vite build --configLoader runner --base=/note/ 得到 dist-web。
+#
+# 用法：
+#   docker build -f Dockerfile.hotfix \
+#     --build-arg BASE_IMAGE=qing-zhang-web:2.0.0 --build-arg VERSION=2.1.0 \
+#     -t qing-zhang-web:2.1.0 .
+ARG BASE_IMAGE=qing-zhang-web:2.0.0
+FROM ${BASE_IMAGE}
+
+ARG VERSION=2.1.0
+
+COPY package.json ./package.json
+COPY prisma ./prisma
+# Prisma CLI 在 dependencies 里，所以不需要联网就能重新生成 Client。
+RUN node node_modules/prisma/build/index.js generate
+
+RUN rm -rf dist dist-web
+COPY dist ./dist
+COPY dist-web ./dist-web
+
+LABEL org.opencontainers.image.title="轻账 Web" \
+      org.opencontainers.image.description="NestJS + Pi Agent 的本地优先记账应用" \
+      org.opencontainers.image.version="${VERSION}"
