@@ -6,8 +6,26 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url))
-const rawBase = (process.env.VITE_BASE_PATH || "/").trim()
-const basePath = rawBase === "/" ? "/" : `/${rawBase.replace(/^\/+|\/+$/g, "")}/`
+
+function resolveBasePath() {
+  let rawBase = process.env.VITE_BASE_PATH || "/"
+  const argv = process.argv.slice(2)
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (arg.startsWith("--base=")) {
+      rawBase = arg.slice("--base=".length)
+    } else if (arg === "--base" && argv[i + 1]) {
+      rawBase = argv[i + 1]
+      i += 1
+    }
+  }
+  const trimmed = rawBase.trim()
+  return trimmed === "" || trimmed === "/"
+    ? "/"
+    : `/${trimmed.replace(/^\/+|\/+$/g, "")}/`
+}
+
+const basePath = resolveBasePath()
 const escapedBase = basePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 const pwaAssetPreset = {
   ...minimal2023Preset,
@@ -60,7 +78,10 @@ export default defineConfig({
           {
             urlPattern: ({ request, url }) =>
               request.destination === "script" &&
-              url.pathname.startsWith(`${basePath}assets/`),
+              url.origin === self.location.origin &&
+              url.pathname.startsWith(
+                new URL("assets/", self.location.href).pathname,
+              ),
             handler: "CacheFirst",
             options: {
               cacheName: "app-scripts",
