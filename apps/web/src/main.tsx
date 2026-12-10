@@ -5,6 +5,7 @@ import { App as AntApp, ConfigProvider, theme } from "antd"
 import zhCN from "antd/locale/zh_CN"
 import { BrowserRouter } from "react-router-dom"
 import { App } from "./App"
+import { BASE_PATH } from "./lib/api"
 import "./styles.css"
 
 const queryClient = new QueryClient({
@@ -80,7 +81,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     >
       <AntApp message={{ maxCount: 3 }}>
         <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
+          <BrowserRouter basename={BASE_PATH || "/"}>
             <App />
           </BrowserRouter>
         </QueryClientProvider>

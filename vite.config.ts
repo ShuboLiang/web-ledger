@@ -6,6 +6,9 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url))
+const rawBase = (process.env.VITE_BASE_PATH || "/").trim()
+const basePath = rawBase === "/" ? "/" : `/${rawBase.replace(/^\/+|\/+$/g, "")}/`
+const escapedBase = basePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 const pwaAssetPreset = {
   ...minimal2023Preset,
   maskable: {
@@ -21,6 +24,7 @@ const pwaAssetPreset = {
 }
 
 export default defineConfig({
+  base: basePath,
   root: path.resolve(projectRoot, "apps/web"),
   plugins: [
     react(),
@@ -32,13 +36,13 @@ export default defineConfig({
         overrideManifestIcons: true,
       },
       manifest: {
-        id: "/",
+        id: basePath,
         name: "轻账 · 专业记账工作台",
         short_name: "轻账",
         description: "带自然语言 AI 录入的本地优先记账工作台",
         lang: "zh-CN",
-        start_url: "/",
-        scope: "/",
+        start_url: basePath,
+        scope: basePath,
         display: "standalone",
         orientation: "portrait-primary",
         theme_color: "#0f766e",
@@ -49,14 +53,14 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
-        navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallback: `${basePath}index.html`,
+        navigateFallbackDenylist: [new RegExp(`^${escapedBase}api/`)],
         globPatterns: ["**/*.{css,html,svg,png,ico}"],
         runtimeCaching: [
           {
             urlPattern: ({ request, url }) =>
               request.destination === "script" &&
-              url.pathname.startsWith("/assets/"),
+              url.pathname.startsWith(`${basePath}assets/`),
             handler: "CacheFirst",
             options: {
               cacheName: "app-scripts",

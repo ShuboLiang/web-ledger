@@ -280,11 +280,19 @@ export function isUnaccountedAccountId(value?: string | null) {
   return !value || value === UNACCOUNTED_ACCOUNT_ID
 }
 
+export const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, "")
+
+export function withBase(url: string) {
+  if (!BASE_PATH || !url.startsWith("/")) return url
+  if (url === BASE_PATH || url.startsWith(`${BASE_PATH}/`)) return url
+  return `${BASE_PATH}${url}`
+}
+
 export async function api<T>(
   url: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetch(withBase(url), {
     ...options,
     headers: { "Content-Type": "application/json", ...options.headers },
   })
