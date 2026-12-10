@@ -14,6 +14,9 @@ const queryClient = new QueryClient({
   },
 })
 
+// 部署在子路径（如 /note/）时，页面路由也带同一前缀。
+const routerBasename = import.meta.env.BASE_URL.replace(/\/$/, "") || undefined
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ConfigProvider
@@ -80,7 +83,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     >
       <AntApp message={{ maxCount: 3 }}>
         <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
+          <BrowserRouter basename={routerBasename}>
             <App />
           </BrowserRouter>
         </QueryClientProvider>

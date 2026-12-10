@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common"
 import { LedgerService } from "../../infrastructure/ledger/ledger.service.js"
 import { PrismaService } from "../../infrastructure/prisma/prisma.service.js"
+import { periodBudgetViews } from "../management/period-budget.util.js"
 
 const utcDate = (value: string) => new Date(`${value}T00:00:00Z`)
 const dateString = (value: Date) => value.toISOString().slice(0, 10)
@@ -422,6 +423,22 @@ export class DashboardService {
         (a, b) =>
           riskRank[b.status] - riskRank[a.status] || b.usageRate - a.usageRate,
       )
+    // 首页只带还没结束的周期预算，最多 3 条，按结束日期从近到远。
+    const periodBudgetRows = filterActive
+      ? []
+      : await this.prisma.periodBudget.findMany({
+          where: { ledgerId, endDate: { gte: utcDate(anchor) } },
+          orderBy: [{ endDate: "asc" }, { startDate: "asc" }, { category1: "asc" }],
+          take: 3,
+        })
+    const periodBudgets = (
+      await periodBudgetViews(this.prisma, ledgerId, periodBudgetRows, anchor)
+    ).map((row) => ({
+      ...row,
+      primaryIcon: row.category1
+        ? icons.primary.get(row.category1) || "folder"
+        : undefined,
+    }))
     const yearExpenses = new Map<string, number>()
     for (const row of expenses)
       if (row.date.startsWith(anchor.slice(0, 4)))
@@ -492,6 +509,7 @@ export class DashboardService {
           }
         : null,
       categoryBudgets,
+      periodBudgets,
     }
   }
 

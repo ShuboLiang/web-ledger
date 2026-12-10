@@ -280,6 +280,63 @@ function budgetLine(row, fallbackLabel) {
   return `${row.category1 || "总预算"}：预算 ¥${money(row.amount)}｜已用 ¥${money(row.used)}（${percent(row.usageRate)}）｜剩余 ¥${money(row.remaining)}｜${STATUS_TEXT[row.status] || row.status}｜id=${row.id}`
 }
 
+function periodBudgetView(row) {
+  const view = {
+    id: row.id,
+    startDate: String(row.startDate || "").slice(0, 10),
+    endDate: String(row.endDate || "").slice(0, 10),
+    category1: row.category1 || null,
+    amount: Number(row.amount),
+    phase: row.phase,
+  }
+  for (const key of [
+    "used",
+    "remaining",
+    "usageRate",
+    "dailyAmount",
+    "dailyRemaining",
+    "totalDays",
+    "elapsedDays",
+    "remainingDays",
+    "daysBeforeStart",
+  ])
+    if (row[key] !== undefined && row[key] !== null)
+      view[key] = Number(row[key])
+  if (row.status !== undefined) view.status = row.status
+  return view
+}
+
+function periodBudgetPace(row) {
+  const over = Math.abs(row.remaining || 0)
+  if (row.phase === "ended")
+    return row.remaining >= 0
+      ? `已结束，剩余 ¥${money(over)}`
+      : `已结束，超支 ¥${money(over)}`
+  if (row.phase === "upcoming") return `${row.daysBeforeStart} 天后开始`
+  return row.remaining > 0
+    ? `还有 ${row.remainingDays} 天，每天可花 ¥${money(row.dailyRemaining)}`
+    : `已超支 ¥${money(over)}`
+}
+
+function periodBudgetLine(row) {
+  return `${row.category1 || "总预算"}：${row.startDate} 到 ${row.endDate}（${row.totalDays} 天）｜预算 ¥${money(row.amount)}｜已用 ¥${money(row.used)}（${percent(row.usageRate)}）｜剩余 ¥${money(row.remaining)}｜${periodBudgetPace(row)}｜${STATUS_TEXT[row.status] || row.status}｜id=${row.id}`
+}
+
+const addDaysText = (value, days) => {
+  const date = new Date(`${value}T00:00:00.000Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+// 新建或修改后，接口只返回原始行，这里回查一次拿全执行情况。
+async function periodBudgetAfterWrite(row) {
+  const month = String(row.endDate || "").slice(0, 7)
+  const data = await api(
+    `/api/management/period-budgets${queryString({ month })}`,
+  )
+  return (data.periodBudgets || []).find((item) => item.id === row.id) || null
+}
+
 function breakdownText(rows, limit) {
   return (
     (rows || [])
@@ -708,6 +765,12 @@ tool(
         ...(data.categoryBudgets || []).map((row) => budgetLine(row, "")),
       ].join("；")}`,
     )
+    if (data.periodBudgets?.length)
+      lines.push(
+        `周期预算：${data.periodBudgets
+          .map((row) => periodBudgetLine(periodBudgetView(row)))
+          .join("；")}`,
+      )
     const structured = {
       anchor: data.anchor,
       latestDate: data.latestDate,
@@ -720,6 +783,7 @@ tool(
       secondaryBreakdowns: data.secondaryBreakdowns,
       budget: data.budget,
       categoryBudgets: data.categoryBudgets || [],
+      periodBudgets: (data.periodBudgets || []).map(periodBudgetView),
     }
     if (includeSeries) {
       structured.series = data.series
@@ -1150,6 +1214,10 @@ tool(
     }))
     const categories = (data.categories || []).map(categoryView)
     const budgets = (data.budgets || []).map(budgetView)
+    const periodBudgets = (data.periodBudgets || []).map((row) => ({
+      ...row,
+      amount: Number(row.amount),
+    }))
     const tags = (data.tags || []).map(tagView)
     const disabledProjects = projects.filter((row) => !row.enabled)
     const lines = [
@@ -1162,6 +1230,12 @@ tool(
         budgets,
         (row) =>
           `- ${row.month}｜${row.category1 || "总预算"}｜¥${money(row.amount)}｜id=${row.id}`,
+      ),
+      `周期预算 ${periodBudgets.length} 条：`,
+      ...listText(
+        periodBudgets,
+        (row) =>
+          `- ${row.startDate} 到 ${row.endDate}｜${row.category1 || "总预算"}｜¥${money(row.amount)}｜id=${row.id}`,
       ),
       `标签 ${tags.length} 个：`,
       ...listText(
@@ -1176,6 +1250,7 @@ tool(
       projects,
       categories,
       budgets,
+      periodBudgets,
       tags,
     })
   },
@@ -2260,6 +2335,116 @@ tool(
       `已把 ${data.from} 的预算复制到 ${data.to}：新增 ${data.copied} 条，已存在跳过 ${data.skipped} 条`,
       data,
     )
+  },
+)
+
+tool(
+  "get_period_budgets",
+  "查周期预算",
+  "查询与某个月有交集的周期预算（某天之前的预算）：起止日期、已用、剩余、还有几天、每天还能花多少。月份不填为当月。",
+  { month: MonthStr.optional().describe("月份，默认当月") },
+  READ,
+  async ({ month }) => {
+    const data = await api(
+      `/api/management/period-budgets${queryString({ month: month || thisMonth() })}`,
+    )
+    const periodBudgets = (data.periodBudgets || []).map(periodBudgetView)
+    const lines = [
+      `${data.month} 的周期预算${periodBudgets.length ? "" : "：（无）"}`,
+      ...periodBudgets.map((row) => `- ${periodBudgetLine(row)}`),
+    ]
+    return reply(lines.join("\n"), {
+      month: data.month,
+      today: data.today,
+      periodBudgets,
+    })
+  },
+)
+
+tool(
+  "create_period_budget",
+  "设周期预算",
+  "设一笔「某天之前」的预算：从 startDate 到 endDate（含当天）最多花 amount。endDate 和 days 二选一，days 表示含开始当天一共多少天。不给 category1 是总预算，给了就是该一级分类的预算。会真实写入数据。",
+  {
+    startDate: DateStr.optional().describe("开始日期，默认今天"),
+    endDate: DateStr.optional().describe("结束日期（含当天），和 days 二选一"),
+    days: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(3660)
+      .optional()
+      .describe("天数（含开始当天），和 endDate 二选一"),
+    amount: z.coerce.number().positive().describe("预算金额（元）"),
+    category1: S.optional().describe(
+      "一级分类名，从 get_dictionaries 里选；不填为总预算",
+    ),
+  },
+  WRITE,
+  async ({ startDate, endDate, days, amount, category1 }) => {
+    const start = startDate || today()
+    const end =
+      endDate || (days ? addDaysText(start, Number(days) - 1) : undefined)
+    if (!end) fail("endDate 和 days 至少填一个")
+    const data = await api("/api/management/period-budgets", {
+      method: "POST",
+      body: pick(
+        { startDate: start, endDate: end, amount, category1 },
+        ["startDate", "endDate", "amount", "category1"],
+      ),
+    })
+    const view =
+      (await periodBudgetAfterWrite(data)) || periodBudgetView(data)
+    return reply(
+      `已设周期预算：${view.category1 || "总预算"}｜${view.startDate} 到 ${view.endDate}｜¥${money(view.amount)}｜id=${view.id}${view.phase ? `｜${periodBudgetPace(view)}` : ""}`,
+      { periodBudget: view },
+    )
+  },
+)
+
+tool(
+  "update_period_budget",
+  "改周期预算",
+  "修改一笔周期预算，只传要改的字段：startDate、endDate、amount、category1（传分类名就改成该分类预算，传空字符串改成总预算）。",
+  {
+    id: Id.describe("周期预算 id，从 get_period_budgets 拿"),
+    startDate: DateStr.optional().describe("新的开始日期"),
+    endDate: DateStr.optional().describe("新的结束日期（含当天）"),
+    amount: z.coerce.number().positive().optional().describe("新的预算金额（元）"),
+    category1: S.optional().describe("新的一级分类名；传空字符串表示改成总预算"),
+  },
+  WRITE,
+  async ({ id, startDate, endDate, amount, category1 }) => {
+    const body = pick(
+      { startDate, endDate, amount, category1: category1 || null },
+      ["startDate", "endDate", "amount"],
+    )
+    if (category1 !== undefined) body.category1 = category1 || null
+    if (!Object.keys(body).length) fail("至少传一个要修改的字段")
+    const data = await api(`/api/management/period-budgets/${encode(id)}`, {
+      method: "PATCH",
+      body,
+    })
+    const view =
+      (await periodBudgetAfterWrite(data)) || periodBudgetView(data)
+    return reply(
+      `已修改周期预算：${view.category1 || "总预算"}｜${view.startDate} 到 ${view.endDate}｜¥${money(view.amount)}｜id=${view.id}${view.phase ? `｜${periodBudgetPace(view)}` : ""}`,
+      { periodBudget: view },
+    )
+  },
+)
+
+tool(
+  "delete_period_budget",
+  "删除周期预算",
+  "删除一笔周期预算，不影响账目和月预算。",
+  { id: Id.describe("周期预算 id") },
+  DESTROY,
+  async ({ id }) => {
+    await api(`/api/management/period-budgets/${encode(id)}`, {
+      method: "DELETE",
+    })
+    return reply(`已删除周期预算 id=${id}`, { id, deleted: true })
   },
 )
 

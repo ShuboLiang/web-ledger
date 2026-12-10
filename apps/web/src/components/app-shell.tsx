@@ -132,7 +132,7 @@ export function AppShell() {
     onSuccess: () => {
       clearPersist()
       queryClient.clear()
-      window.location.assign("/login")
+      window.location.assign(`${import.meta.env.BASE_URL}login`)
     },
   })
   const [title, subtitle] = titleFor(location.pathname)

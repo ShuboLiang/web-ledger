@@ -150,6 +150,14 @@ docker compose up -d
 
 首次打开请注册账户。升级前已有的账目、分类、预算、AI 配置和对话会自动归属给第一个注册账户；之后注册的账户使用独立数据空间。直接通过 HTTP 访问时保持 `COOKIE_SECURE=0`，配置 HTTPS 反向代理后将其改为 `1`。
 
+如需挂在子路径下（例如反向代理把 `/note/` 转给本应用并去掉前缀），前端要按该前缀单独构建，再把产物挂到容器的 `/app/dist-web`（只读即可）：
+
+```powershell
+npx vite build --configLoader runner --base=/note/
+```
+
+接口地址和页面路由会自动带上同一前缀（取自 Vite 的 `base`）；按默认 `base` 构建的产物只能从根路径访问。
+
 导入离线镜像包后可直接使用 Compose 启动：
 
 ```powershell
@@ -162,7 +170,7 @@ docker compose up -d --no-build
 如需单独运行 Web 镜像，必须另外提供可访问的 PostgreSQL 连接：
 
 ```powershell
-docker run -d --name qing-zhang --restart unless-stopped -p 3218:3218 -e DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/qing_zhang" -v "${PWD}/data:/app/data" qing-zhang-web:2.0.0
+docker run -d --name qing-zhang --restart unless-stopped -p 3218:3218 -e DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/qing_zhang" -v "${PWD}/data:/app/data" qing-zhang-web:2.1.0
 ```
 
 镜像构建上下文会排除本地数据库、日志和 AI 密钥；这些数据只通过宿主机目录挂载进入容器。

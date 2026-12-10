@@ -17,7 +17,7 @@ FROM node:24-bookworm-slim AS runtime
 
 LABEL org.opencontainers.image.title="轻账 Web" \
       org.opencontainers.image.description="NestJS + Pi Agent 的本地优先记账应用" \
-      org.opencontainers.image.version="2.0.0"
+      org.opencontainers.image.version="2.1.0"
 
 ENV NODE_ENV=production \
     PORT=3218 \

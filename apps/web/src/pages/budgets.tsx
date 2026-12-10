@@ -1,4 +1,5 @@
 import {
+  CalendarOutlined,
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
@@ -18,6 +19,7 @@ import {
   Empty,
   Flex,
   Form,
+  InputNumber,
   Progress,
   Row,
   Select,
@@ -32,7 +34,11 @@ import { useSearchParams } from "react-router-dom"
 import { AmountCalculator } from "@/components/amount-calculator"
 import { CategoryIcon } from "@/components/category-icon"
 import { DatePicker } from "@/components/sheet-date-picker"
-import { api } from "@/lib/api"
+import {
+  api,
+  type PeriodBudget,
+  type PeriodBudgetData,
+} from "@/lib/api"
 import { usePickerInputReadOnly } from "@/lib/use-viewport"
 
 type Category = {
@@ -75,6 +81,11 @@ export function BudgetsPage() {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Budget | null>(null)
   const [form] = Form.useForm()
+  const [periodCreating, setPeriodCreating] = useState(false)
+  const [periodEditing, setPeriodEditing] = useState<PeriodBudget | null>(
+    null,
+  )
+  const [periodForm] = Form.useForm()
   const queryClient = useQueryClient()
   const { message, modal } = App.useApp()
   useEffect(() => {
@@ -83,6 +94,11 @@ export function BudgetsPage() {
   const { data: management } = useQuery({
     queryKey: ["management"],
     queryFn: () => api<ManagementData>("/api/management"),
+  })
+  const { data: periodData, isLoading: periodLoading } = useQuery({
+    queryKey: ["period-budgets", month],
+    queryFn: () =>
+    api<PeriodBudgetData>(`/api/management/period-budgets?month=${month}`),
   })
   const { data, isLoading } = useQuery({
     queryKey: ["budgets", month],
@@ -103,6 +119,7 @@ export function BudgetsPage() {
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["budgets"] }),
+      queryClient.invalidateQueries({ queryKey: ["period-budgets"] }),
       // 分析页（预算曲线）与首页（预算卡片）都读取预算数据，
       // 设置/删除预算后同步失效，避免需要刷新浏览器才能看到新曲线。
       queryClient.invalidateQueries({ queryKey: ["analytics"] }),
@@ -156,6 +173,107 @@ export function BudgetsPage() {
   })
   const changeMonth = (value: dayjs.Dayjs | null) =>
     value && setParams({ month: value.format("YYYY-MM") })
+  const closePeriod = () => {
+    setPeriodCreating(false)
+    setPeriodEditing(null)
+  }
+  const openPeriodCreate = () => {
+    const today = periodData?.today || dayjs().format("YYYY-MM-DD")
+    setPeriodEditing(null)
+    setPeriodCreating(true)
+    periodForm.resetFields()
+    periodForm.setFieldsValue({
+      startDate: dayjs(today),
+      endDate: dayjs(today).add(6, "day"),
+      days: 7,
+      category1: "__total__",
+    })
+  }
+  const openPeriodEdit = (budget: PeriodBudget) => {
+    setPeriodCreating(false)
+    setPeriodEditing(budget)
+    periodForm.resetFields()
+    periodForm.setFieldsValue({
+      startDate: dayjs(budget.startDate),
+      endDate: dayjs(budget.endDate),
+      days: budget.totalDays,
+      category1: budget.category1 || "__total__",
+      amount: budget.amount,
+    })
+  }
+  const savePeriod = useMutation({
+    mutationFn: (values: any) => {
+      const body = JSON.stringify({
+        startDate: values.startDate.format("YYYY-MM-DD"),
+        endDate: values.endDate.format("YYYY-MM-DD"),
+        amount: values.amount,
+        category1: values.category1 === "__total__" ? null : values.category1,
+      })
+      return periodEditing
+        ? api(`/api/management/period-budgets/${periodEditing.id}`, {
+            method: "PATCH",
+            body,
+          })
+        : api("/api/management/period-budgets", {
+            method: "POST",
+            body,
+          })
+    },
+    onSuccess: async () => {
+      closePeriod()
+      await refresh()
+      message.success(periodEditing ? "周期预算已更新" : "周期预算已设置")
+    },
+    onError: (error: Error) => message.error(error.message),
+  })
+  // 开始日期、结束日期、天数三者联动：改一个，另一个跟着变。
+  const onPeriodValuesChange = (changed: Record<string, any>) => {
+    if ("days" in changed) {
+      const start = periodForm.getFieldValue("startDate")
+      const days = Number(changed.days)
+      if (start && Number.isInteger(days) && days >= 1 && days <= 3660)
+        periodForm.setFieldsValue({
+          endDate: start.add(days - 1, "day"),
+        })
+      return
+    }
+    if ("startDate" in changed && changed.startDate) {
+      const start = changed.startDate
+      const end = periodForm.getFieldValue("endDate")
+      if (end && !end.isBefore(start, "day"))
+        periodForm.setFieldsValue({ days: end.diff(start, "day") + 1 })
+      else
+        periodForm.setFieldsValue({
+          endDate: start.add(
+            Math.max(1, Number(periodForm.getFieldValue("days")) || 1) - 1,
+            "day",
+          ),
+        })
+      return
+    }
+    if ("endDate" in changed && changed.endDate) {
+      const start = periodForm.getFieldValue("startDate")
+      if (start && !changed.endDate.isBefore(start, "day"))
+        periodForm.setFieldsValue({
+          days: changed.endDate.diff(start, "day") + 1,
+        })
+    }
+  }
+  const removePeriod = (budget: PeriodBudget) =>
+    modal.confirm({
+      title: "删除周期预算",
+      content: `确定删除 ${budget.startDate} 到 ${budget.endDate} 的${budget.category1 ? `“${budget.category1}”分类预算` : "总预算"}吗？`,
+      okText: "删除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: async () => {
+        await api(`/api/management/period-budgets/${budget.id}`, {
+          method: "DELETE",
+        })
+        await refresh()
+        message.success("周期预算已删除")
+      },
+    })
   const openCreate = () => {
     const used = new Set(
       data?.categoryBudgets.map((row) => row.category1) || [],
@@ -243,6 +361,46 @@ export function BudgetsPage() {
             </Button>
           </Flex>
         </Flex>
+      </Card>
+      <Card
+        className="budget-period-section"
+        title={
+          <Space>
+            <CalendarOutlined />
+            <span>周期预算</span>
+          </Space>
+        }
+        extra={
+          <Button icon={<PlusOutlined />} onClick={openPeriodCreate}>
+            设周期预算
+          </Button>
+        }
+        loading={periodLoading}
+      >
+        <Typography.Text type="secondary" className="budget-period-hint">
+          自己定起止日期，比如「到 25 号之前」。只算这段时间的支出，和月预算各算各的。
+        </Typography.Text>
+        {periodData?.periodBudgets.length ? (
+          <Row gutter={[16, 16]}>
+            {periodData.periodBudgets.map((budget) => (
+              <Col xs={24} md={12} xl={8} key={budget.id}>
+                <PeriodBudgetCard
+                  budget={budget}
+                  icon={primaryIcon(budget.category1)}
+                  onEdit={openPeriodEdit}
+                  onDelete={removePeriod}
+                />
+              </Col>
+            ))}
+          </Row>
+        ) : (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={`${month} 还没有周期预算`}
+          >
+            <Button onClick={openPeriodCreate}>设一个</Button>
+          </Empty>
+        )}
       </Card>
       <Card
         title={
@@ -397,7 +555,250 @@ export function BudgetsPage() {
           </Form.Item>
         </Form>
       </Drawer>
+      <Drawer
+        className="responsive-drawer"
+        title={periodEditing ? "编辑周期预算" : "设周期预算"}
+        open={periodCreating || Boolean(periodEditing)}
+        width={480}
+        onClose={closePeriod}
+        footer={
+          <Flex justify="flex-end" gap={8}>
+            <Button onClick={closePeriod}>取消</Button>
+            <Button
+              type="primary"
+              loading={savePeriod.isPending}
+              onClick={() => periodForm.submit()}
+            >
+              {periodEditing ? "保存修改" : "保存预算"}
+            </Button>
+          </Flex>
+        }
+      >
+        <Form
+          form={periodForm}
+          layout="vertical"
+          onFinish={(values) => savePeriod.mutate(values)}
+          onValuesChange={(changed) => onPeriodValuesChange(changed)}
+        >
+          <Form.Item
+            name="startDate"
+            label="开始日期"
+            rules={[{ required: true, message: "请选择开始日期" }]}
+          >
+            <DatePicker
+              picker="date"
+              style={{ width: "100%" }}
+              allowClear={false}
+              inputReadOnly={pickerInputReadOnly}
+            />
+          </Form.Item>
+          <Form.Item
+            name="endDate"
+            label="到哪天为止（含当天）"
+            dependencies={["startDate"]}
+            rules={[
+              { required: true, message: "请选择结束日期" },
+              ({ getFieldValue }) => ({
+                validator(_, value) {
+                  const start = getFieldValue("startDate")
+                  return !value ||
+                    !start ||
+                    !value.isBefore(start, "day")
+                    ? Promise.resolve()
+                    : Promise.reject(new Error("结束日期不能早于开始日期"))
+                },
+              }),
+            ]}
+          >
+            <DatePicker
+              picker="date"
+              style={{ width: "100%" }}
+              allowClear={false}
+              inputReadOnly={pickerInputReadOnly}
+            />
+          </Form.Item>
+          <Form.Item
+            name="days"
+            label="天数"
+            extra="改天数或改结束日期，另一个会跟着变"
+            rules={[{ required: true, message: "请填写天数" }]}
+          >
+            <InputNumber
+              min={1}
+              max={3660}
+              precision={0}
+              style={{ width: "100%" }}
+              addonAfter="天"
+            />
+          </Form.Item>
+          <Form.Item
+            noStyle
+            shouldUpdate={(previous, next) =>
+              previous.startDate !== next.startDate ||
+              previous.endDate !== next.endDate
+            }
+          >
+            {({ getFieldValue }) => {
+              const start = getFieldValue("startDate")
+              const end = getFieldValue("endDate")
+              if (!start || !end || end.isBefore(start, "day")) return null
+              return (
+                <Typography.Paragraph type="secondary">
+                  {start.format("M月D日")} 到 {end.format("M月D日")}，含首尾共{" "}
+                  {end.diff(start, "day") + 1} 天。
+                </Typography.Paragraph>
+              )
+            }}
+          </Form.Item>
+          <Form.Item
+            name="category1"
+            label="预算范围"
+            rules={[{ required: true, message: "请选择预算范围" }]}
+          >
+            <Select
+              options={[
+                { label: "总预算（所有支出）", value: "__total__" },
+                ...categories.map((name) => ({
+                  label: (
+                    <span className="category-select-label">
+                      <CategoryIcon name={primaryIcon(name)} size="small" />
+                      {name}
+                    </span>
+                  ),
+                  value: name,
+                })),
+              ]}
+            />
+          </Form.Item>
+          <Form.Item
+            name="amount"
+            label="预算金额"
+            rules={[{ required: true, message: "请填写预算金额" }]}
+          >
+            <AmountCalculator min={0.01} />
+          </Form.Item>
+        </Form>
+      </Drawer>
     </div>
+  )
+}
+
+const shortDate = (value: string) => value.slice(5).replace("-", "/")
+
+function periodPaceText(budget: PeriodBudget) {
+  const over = Math.abs(budget.remaining)
+  if (budget.phase === "ended")
+    return budget.remaining >= 0
+      ? `已结束，剩余 ¥${over.toFixed(2)}`
+      : `已结束，超支 ¥${over.toFixed(2)}`
+  if (budget.phase === "upcoming")
+    return `${budget.daysBeforeStart} 天后开始 · 每天可花 ¥${budget.dailyAmount.toFixed(2)}`
+  return budget.remaining > 0
+    ? `还有 ${budget.remainingDays} 天 · 每天可花 ¥${budget.dailyRemaining?.toFixed(2)}`
+    : `已超支 ¥${over.toFixed(2)}`
+}
+
+function periodStateLabel(budget: PeriodBudget) {
+  if (budget.phase === "ended") return budget.remaining >= 0 ? "已结束" : "已超支"
+  if (budget.phase === "upcoming") return "未开始"
+  return budget.status === "over"
+    ? "已超支"
+    : budget.status === "warning"
+      ? "接近上限"
+      : "正常"
+}
+
+function periodTagColor(label: string) {
+  if (label === "已超支") return "error"
+  if (label === "接近上限") return "warning"
+  if (label === "正常") return "success"
+  return "default"
+}
+
+function PeriodBudgetCard({
+  budget,
+  icon,
+  onEdit,
+  onDelete,
+}: {
+  budget: PeriodBudget
+  icon?: string
+  onEdit: (budget: PeriodBudget) => void
+  onDelete: (budget: PeriodBudget) => void
+}) {
+  const color = statusColor(budget.status)
+  const label = periodStateLabel(budget)
+  return (
+    <Card
+      size="small"
+      className={`budget-period-card ${budget.phase} ${budget.status}`}
+      title={
+        <Flex align="center" gap={9}>
+          {budget.category1 ? (
+            <CategoryIcon name={icon} size="small" />
+          ) : (
+            <WalletOutlined />
+          )}
+          <span>{budget.category1 || "总预算"}</span>
+        </Flex>
+      }
+      extra={
+        <Dropdown
+          menu={{
+            items: [
+              {
+                key: "edit",
+                icon: <EditOutlined />,
+                label: "编辑",
+                onClick: () => onEdit(budget),
+              },
+              {
+                key: "delete",
+                danger: true,
+                icon: <DeleteOutlined />,
+                label: "删除",
+                onClick: () => onDelete(budget),
+              },
+            ],
+          }}
+        >
+          <Button
+            type="text"
+            icon={<MoreOutlined />}
+            aria-label={`${budget.category1 || "总预算"}周期预算操作`}
+          />
+        </Dropdown>
+      }
+    >
+      <Typography.Text type="secondary" className="budget-period-range">
+        {shortDate(budget.startDate)} → {shortDate(budget.endDate)} · 共{" "}
+        {budget.totalDays} 天
+      </Typography.Text>
+      <Flex justify="space-between" align="baseline">
+        <Typography.Text type="secondary">
+          已花 ¥{budget.used.toFixed(2)}
+        </Typography.Text>
+        <Typography.Text strong>
+          预算 ¥{budget.amount.toFixed(2)}
+        </Typography.Text>
+      </Flex>
+      <Progress
+        percent={Math.min(100, Number((budget.usageRate * 100).toFixed(1)))}
+        showInfo={false}
+        strokeColor={color}
+        trailColor="#e3eae6"
+        size="small"
+      />
+      <Flex justify="space-between" align="center" gap={8}>
+        <Typography.Text
+          type="secondary"
+          className="budget-period-pace"
+        >
+          {periodPaceText(budget)}
+        </Typography.Text>
+        <Tag color={periodTagColor(label)}>{label}</Tag>
+      </Flex>
+    </Card>
   )
 }
 

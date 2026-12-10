@@ -2940,6 +2940,69 @@ button.expense-category-row:focus-visible,
 .budget-category-card .ant-progress {
   margin-block: 12px;
 }
+.budget-period-section .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.budget-period-hint {
+  margin-top: -4px;
+  font-size: 12px;
+}
+.budget-period-card {
+  height: 100%;
+  border-top: 3px solid #176b62;
+}
+.budget-period-card.upcoming {
+  border-top-color: #8fa9a2;
+}
+.budget-period-card.warning {
+  border-top-color: #c99748;
+}
+.budget-period-card.over {
+  border-top-color: #c65f43;
+}
+.budget-period-range {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.budget-period-card .ant-progress {
+  margin-block: 10px;
+}
+.budget-period-card .ant-tag {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.budget-period-pace {
+  font-size: 12px;
+}
+.dashboard-period-budgets {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #dfe7e1;
+}
+.dashboard-period-budget {
+  height: 100%;
+  padding: 14px;
+  border: 1px solid #dfe7e1;
+  border-radius: 10px;
+  background: rgba(251, 252, 250, 0.76);
+}
+.dashboard-period-budget.warning {
+  border-color: #ead7ac;
+  background: #fffaf0;
+}
+.dashboard-period-budget.over {
+  border-color: #edc5b9;
+  background: #fff6f2;
+}
+.dashboard-period-budget > .ant-flex + .ant-flex {
+  margin-top: 9px;
+}
+.dashboard-period-budget .ant-progress {
+  margin: 8px 0 2px;
+}
 .finance-page {
   --finance-asset: #176b62;
   --finance-debt: #b65f48;

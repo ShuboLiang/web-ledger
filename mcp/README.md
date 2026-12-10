@@ -11,7 +11,7 @@
 
 ## 工具
 
-共 67 个：15 个只读，52 个写入（其中 16 个是删除或撤销，标为「删/撤销」）。每个工具都带 `readOnlyHint` / `destructiveHint` 标注。金额、天数、占比、环比等派生值都取自轻账接口，不在包装层重算。
+共 71 个：16 个只读，55 个写入（其中 17 个是删除或撤销，标为「删/撤销」）。每个工具都带 `readOnlyHint` / `destructiveHint` 标注。金额、天数、占比、环比等派生值都取自轻账接口，不在包装层重算。
 
 | 工具                             | 类型    | 说明                 |
 | -------------------------------- | ------- | -------------------- |
@@ -20,6 +20,7 @@
 | `get_dashboard`                  | 读      | 查收支总览           |
 | `get_dashboard_range`            | 读      | 查自定义区间统计     |
 | `get_budgets`                    | 读      | 查预算执行           |
+| `get_period_budgets`            | 读      | 查周期预算           |
 | `get_finance`                    | 读      | 查资产负债           |
 | `get_lending`                    | 读      | 查人情往来           |
 | `get_lending_reminders`          | 读      | 查往来到期提醒       |
@@ -73,6 +74,9 @@
 | `update_budget`                  | 写      | 改预算               |
 | `delete_budget`                  | 删/撤销 | 删除预算             |
 | `copy_previous_budgets`          | 写      | 复制上月预算到本月   |
+| `create_period_budget`          | 写      | 设周期预算（某天之前） |
+| `update_period_budget`          | 写      | 改周期预算           |
+| `delete_period_budget`          | 删/撤销 | 删除周期预算         |
 | `create_category`                | 写      | 新建分类             |
 | `update_category`                | 写      | 改分类名             |
 | `merge_category`                 | 删/撤销 | 合并分类             |
