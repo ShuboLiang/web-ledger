@@ -39,8 +39,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-qingzhang}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-qingzhang}
       DATA_DIR: /app/data
       INITIAL_LEDGER_PATH: /app/seed/initial-ledger.json
-      # 直接使用 http://IP:3218 时保持 0；经 HTTPS 反向代理后改为 1。
-      COOKIE_SECURE: 0
+      # 默认启用 Secure Cookie（适配 HTTPS 反向代理）；若仅明文 HTTP 访问可在 .env 中设为 0。
+      COOKIE_SECURE: ${COOKIE_SECURE:-1}
     depends_on:
       postgres:
         condition: service_healthy
